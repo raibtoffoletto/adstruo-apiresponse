@@ -4,8 +4,8 @@ namespace Adstruo.ApiResponse;
 public static class ApiResultStatus
 {
     /// <summary>Request was successful</summary>
-    public static readonly string Ok = "ok";
+    public const string Ok = "ok";
 
     /// <summary>Request failed</summary>
-    public static readonly string Error = "error";
+    public const string Error = "error";
 }
