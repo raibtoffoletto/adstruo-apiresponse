@@ -32,6 +32,7 @@ All library code is in `Adstruo.ApiResponse/`. Folders are grouped by role, and 
 - `Assets/` holds the package icon.
 
 - **`ApiResult` / `ApiResult<T>` / `ApiCreatedResult<T>`** — the envelope (`IResult`). `ExecuteAsync` writes with `WriteAsJsonAsync`, which uses the app's `JsonOptions`. The envelope's property names and `WhenWritingNull` are fixed with attributes, so app-wide JSON settings don't change its shape. `Data` has `[JsonPropertyOrder(1)]`, because otherwise System.Text.Json writes derived properties first. `ApiResult.FromException` is the single internal way to build an error result. Each type also implements `IEndpointMetadataProvider` (a static abstract member), and each subclass re-declares the interface with its own `static new PopulateMetadata`. That is how OpenAPI documents `ApiResult<T>` as 200, and `ApiCreatedResult<T>` as 201.
+- **`Envelope<T>` / `StatusEnvelope` / `ErrorEnvelope`** (internal, `Results/Envelopes.cs`) — plain types with the envelope's JSON shape, used only as the response types in the endpoint metadata. ApiExplorer ignores metadata whose type is both an `IResult` and an `IEndpointMetadataProvider`, so an `ApiResult` type there never reaches the OpenAPI document. Keep them in sync with `ApiResult`. Their names are the schema names that clients generate code from, so renaming one is a breaking change.
 - **`ApiResults`** — success factories (`Ok`, `Created`, `NoContent`). There is deliberately no public error factory: errors are thrown, as in v1.
 - **`ApiException`** — concrete, with a primary constructor `(code, error, message?, details?)`. The built-in exceptions are thin subclasses, each with a `const Description`. If no message is given, the message falls back to `ApiExceptionError.ForStatusCode(code)`.
 - **`ApiExceptionError`** — the key constants plus the internal `ForStatusCode` table (status → key and description). The problem details writer and the `BadHttpRequestException` mapping both use that table. When you add a key, update the table, add the exception, add a row to `HandlerTests.BuiltIns`, and add it to the README tables.
@@ -44,7 +45,7 @@ Pipeline gotcha: `WebApplication` adds its own authentication/authorization midd
 ## Tests
 
 - `ResultTests` runs results through `ExecuteAsync` on a `DefaultHttpContext`.
-- `HandlerTests` starts a real app on `TestServer` through `TestApp`. `TestApp` wires the pipeline as the README tells consumers to, and adds a header-based auth scheme. It also calls `AddValidation()`, which needs the `InterceptorsNamespaces` property in the test csproj, because the test project uses `Microsoft.NET.Sdk`, not the Web SDK.
+- `HandlerTests` starts a real app on `TestServer` through `TestApp`. `TestApp` wires the pipeline as the README tells consumers to, and adds a header-based auth scheme. It also maps `/openapi/v1.json`: test the generated document, not the endpoint metadata, because ApiExplorer can drop metadata. It calls `AddValidation()`, which needs the `InterceptorsNamespaces` property in the test csproj, because the test project uses `Microsoft.NET.Sdk`, not the Web SDK.
 
 ## Conventions
 

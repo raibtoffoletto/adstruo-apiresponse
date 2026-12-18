@@ -302,11 +302,19 @@ The page numbering (1-based above) and the query are up to the app. `ApiPage<T>`
 
 ## OpenAPI
 
-Endpoints returning `ApiResult<T>` document their real response schema (`ApiResult<EventDetail>`, not `object`), and `ApiResults.Created` documents a 201. Document the error responses with:
+Endpoints returning `ApiResult<T>` document their real response schema in `/openapi/v1.json`, and `ApiResults.Created` documents a 201. Document the error responses with:
 
 ```cs
 app.MapPut("/events/{id:guid}", ...).ProducesApiErrors(400, 404, 409, 422);
 ```
+
+| Response              | Schema           | Properties                                       |
+| --------------------- | ---------------- | ------------------------------------------------ |
+| `ApiResult<T>`        | `EnvelopeOf{T}`  | `status`, `code`, `data`                         |
+| `ApiResult`           | `StatusEnvelope` | `status`, `code`                                 |
+| `ProducesApiErrors()` | `ErrorEnvelope`  | `status`, `code`, `error`, `message`, `details?` |
+
+`data` is documented as always present, but `ApiResults.Ok<T>(null)` omits it. When there is nothing to return, throw `NotFoundException` or return `ApiResults.Ok()`.
 
 ## Migrating from v1
 

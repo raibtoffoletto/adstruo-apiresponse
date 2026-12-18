@@ -42,7 +42,7 @@ public class ApiResult : IResult, IEndpointMetadataProvider
 
     /// <summary>Documents the 200 response for OpenAPI</summary>
     public static void PopulateMetadata(MethodInfo method, EndpointBuilder builder) =>
-        builder.Metadata.Add(Produces(StatusCodes.Status200OK, typeof(ApiResult)));
+        builder.Metadata.Add(Produces(StatusCodes.Status200OK, typeof(StatusEnvelope)));
 
     internal static ApiResult FromException(ApiException ex) =>
         new()
@@ -54,6 +54,7 @@ public class ApiResult : IResult, IEndpointMetadataProvider
             Details = ex.Details,
         };
 
+    // Takes an envelope type, not an ApiResult: ApiExplorer would ignore it (see Envelopes.cs)
     internal static ProducesResponseTypeMetadata Produces(int code, Type type) =>
         new(code, type, ["application/json"]);
 }
@@ -69,7 +70,7 @@ public class ApiResult<T> : ApiResult, IEndpointMetadataProvider
 
     /// <summary>Documents the 200 response for OpenAPI</summary>
     public static new void PopulateMetadata(MethodInfo method, EndpointBuilder builder) =>
-        builder.Metadata.Add(Produces(StatusCodes.Status200OK, typeof(ApiResult<T>)));
+        builder.Metadata.Add(Produces(StatusCodes.Status200OK, typeof(Envelope<T>)));
 }
 
 /// <summary>Structured API result with data, sent as 201 Created with a Location header</summary>
@@ -89,5 +90,5 @@ public class ApiCreatedResult<T> : ApiResult<T>, IEndpointMetadataProvider
 
     /// <summary>Documents the 201 response for OpenAPI</summary>
     public static new void PopulateMetadata(MethodInfo method, EndpointBuilder builder) =>
-        builder.Metadata.Add(Produces(StatusCodes.Status201Created, typeof(ApiResult<T>)));
+        builder.Metadata.Add(Produces(StatusCodes.Status201Created, typeof(Envelope<T>)));
 }

@@ -52,7 +52,7 @@ public static class ApiResponseExtensions
     {
         foreach (int code in statusCodes)
         {
-            builder.WithMetadata(ApiResult.Produces(code, typeof(ApiResult)));
+            builder.WithMetadata(ApiResult.Produces(code, typeof(ErrorEnvelope)));
         }
 
         return builder;

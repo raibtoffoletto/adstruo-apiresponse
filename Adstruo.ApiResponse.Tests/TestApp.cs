@@ -36,6 +36,7 @@ public sealed class TestApp : IAsyncDisposable
 
         builder.Services.AddApiResponse();
         builder.Services.AddValidation();
+        builder.Services.AddOpenApi();
         builder
             .Services.AddAuthentication(TestAuthHandler.SchemeName)
             .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(
@@ -50,6 +51,7 @@ public sealed class TestApp : IAsyncDisposable
         app.UseAuthentication();
         app.UseAuthorization();
 
+        app.MapOpenApi();
         mapEndpoints(app);
 
         await app.StartAsync();

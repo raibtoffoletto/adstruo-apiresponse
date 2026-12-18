@@ -4,9 +4,6 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Http.Metadata;
-using Microsoft.AspNetCore.Routing;
-using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Adstruo.ApiResponse.Tests;
@@ -29,6 +26,13 @@ public class HandlerTests : IAsyncLifetime
         {
             app.MapGet("/items/{id:int}", (int id) => ApiResults.Ok(new Item(id, "item")))
                 .WithName("GetItem");
+
+            app.MapGet("/items-async/{id:int}", async (int id) =>
+            {
+                await Task.Yield();
+
+                return ApiResults.Ok(new Item(id, "item"));
+            });
 
             app.MapPost("/items", (NewItem item) =>
                     ApiResults.Created("/items/1", new Item(1, item.Name))
@@ -263,26 +267,101 @@ public class HandlerTests : IAsyncLifetime
         Assert.Equal(200, (int)response.StatusCode);
     }
 
-    [Fact]
-    public void Metadata_DocumentsSuccessAndErrorSchemas()
+    // These read the generated document, not the endpoint metadata: ApiExplorer can drop metadata on the way.
+    [Theory]
+    [InlineData("/items/{id}", "get", "200", "EnvelopeOfItem")]
+    [InlineData("/items-async/{id}", "get", "200", "EnvelopeOfItem")]
+    [InlineData("/private", "get", "200", "StatusEnvelope")]
+    [InlineData("/items", "post", "201", "EnvelopeOfItem")]
+    [InlineData("/items", "post", "400", "ErrorEnvelope")]
+    [InlineData("/items", "post", "422", "ErrorEnvelope")]
+    public async Task OpenApi_DocumentsResponseSchema(
+        string path,
+        string method,
+        string code,
+        string schema
+    )
     {
-        IProducesResponseTypeMetadata[] get = ProducesMetadata("/items/{id:int}");
-        IProducesResponseTypeMetadata[] post = ProducesMetadata("/items");
+        JsonElement responses = await OpenApiResponses(path, method);
 
-        Assert.Contains(get, m => m.StatusCode == 200 && m.Type == typeof(ApiResult<Item>));
-        Assert.Contains(post, m => m.StatusCode == 201 && m.Type == typeof(ApiResult<Item>));
-        Assert.DoesNotContain(post, m => m.StatusCode == 200);
-        Assert.Contains(post, m => m.StatusCode == 400 && m.Type == typeof(ApiResult));
-        Assert.Contains(post, m => m.StatusCode == 422 && m.Type == typeof(ApiResult));
+        Assert.Equal(
+            $"#/components/schemas/{schema}",
+            responses
+                .GetProperty(code)
+                .GetProperty("content")
+                .GetProperty("application/json")
+                .GetProperty("schema")
+                .GetProperty("$ref")
+                .GetString()
+        );
     }
 
-    private IProducesResponseTypeMetadata[] ProducesMetadata(string pattern) =>
-        _app
-            .Services.GetRequiredService<EndpointDataSource>()
-            .Endpoints.OfType<RouteEndpoint>()
-            .Single(e => e.RoutePattern.RawText == pattern)
-            .Metadata.OfType<IProducesResponseTypeMetadata>()
-            .ToArray();
+    [Fact]
+    public async Task OpenApi_Created_DocumentsNo200()
+    {
+        JsonElement responses = await OpenApiResponses("/items", "post");
+
+        Assert.Equal(
+            ["201", "400", "422"],
+            responses.EnumerateObject().Select(p => p.Name).Order()
+        );
+    }
+
+    [Theory]
+    [InlineData("EnvelopeOfItem", "status,code,data", "status,code,data")]
+    [InlineData("StatusEnvelope", "status,code", "status,code")]
+    [InlineData("ErrorEnvelope", "status,code,error,message,details", "status,code,error,message")]
+    public async Task OpenApi_SchemaMatchesTheEnvelope(
+        string name,
+        string properties,
+        string required
+    )
+    {
+        JsonElement document = await ReadBody(await Client.GetAsync("/openapi/v1.json"));
+        JsonElement schema = document
+            .GetProperty("components")
+            .GetProperty("schemas")
+            .GetProperty(name);
+
+        Assert.Equal(
+            properties.Split(','),
+            schema.GetProperty("properties").EnumerateObject().Select(p => p.Name)
+        );
+        Assert.Equal(
+            required.Split(','),
+            schema.GetProperty("required").EnumerateArray().Select(p => p.GetString())
+        );
+    }
+
+    [Fact]
+    public async Task OpenApi_OmittedPropertiesAreNotNullable()
+    {
+        JsonElement document = await ReadBody(await Client.GetAsync("/openapi/v1.json"));
+        JsonElement schemas = document.GetProperty("components").GetProperty("schemas");
+
+        JsonElement data = schemas
+            .GetProperty("EnvelopeOfItem")
+            .GetProperty("properties")
+            .GetProperty("data");
+        JsonElement details = schemas
+            .GetProperty("ErrorEnvelope")
+            .GetProperty("properties")
+            .GetProperty("details");
+
+        Assert.Equal("#/components/schemas/Item", data.GetProperty("$ref").GetString());
+        Assert.Equal("object", details.GetProperty("type").ToString());
+    }
+
+    private async Task<JsonElement> OpenApiResponses(string path, string method)
+    {
+        JsonElement document = await ReadBody(await Client.GetAsync("/openapi/v1.json"));
+
+        return document
+            .GetProperty("paths")
+            .GetProperty(path)
+            .GetProperty(method)
+            .GetProperty("responses");
+    }
 
     private static IResult ThrowBuiltIn(string key) => throw BuiltIns.First(ex => ex.Error == key);
 

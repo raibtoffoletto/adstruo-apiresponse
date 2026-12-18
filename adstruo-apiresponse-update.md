@@ -1,10 +1,8 @@
 # Adstruo.ApiResponse — v2 update plan
 
-The Hoku service ([`service-plan.md`](service-plan.md) §8) uses
-[`Adstruo.ApiResponse`](https://github.com/raibtoffoletto/adstruo-apiresponse) for every response. The
-package (v1) targets .NET 7, is built on MVC (`IActionResult`) and serializes with Newtonsoft. The
-service runs on .NET 10 with **minimal APIs** and **System.Text.Json**. This plan brings the package in
-line before any service code is written.
+[`Adstruo.ApiResponse`](https://github.com/raibtoffoletto/adstruo-apiresponse) v1 targets .NET 7, is
+built on MVC (`IActionResult`) and serializes with Newtonsoft. Current apps run on .NET 10 with
+**minimal APIs** and **System.Text.Json**. This plan brings the package in line.
 
 v2.0.0 is a **breaking** release: the JSON shape stays, the C# API changes.
 
@@ -61,8 +59,8 @@ Same JSON as v1, plus `details`:
 - ~~`AddApiResponse()` sets the defaults the envelope needs, which the app can still change: camelCase,
   `DefaultIgnoreCondition = WhenWritingNull`.~~
 - _Decision:_ `AddApiResponse()` doesn't touch `JsonOptions`. A global `WhenWritingNull` would also drop
-  null properties inside every `data` DTO, which changes the OpenAPI schema the Hoku clients generate
-  TypeScript from. Instead the envelope fixes its own shape with attributes: `[JsonPropertyName]`, and
+  null properties inside every `data` DTO, which changes the OpenAPI schema that clients generate
+  code from. Instead the envelope fixes its own shape with attributes: `[JsonPropertyName]`, and
   `[JsonIgnore(WhenWritingNull)]` on `data`/`error`/`message`/`details` (`data` also has
   `[JsonPropertyOrder(1)]` so it comes after `status`/`code`).
   The contents of `data` follow the app's options.
@@ -72,7 +70,7 @@ Same JSON as v1, plus `details`:
 - `ApiResult` and `ApiResult<T>` implement **`IResult`** (`ExecuteAsync(HttpContext)` sets the status
   code and writes the JSON).
 - They also implement **`IEndpointMetadataProvider`**, so OpenAPI documents the real response schema
-  (`ApiResult<EventDetail>`, not `object`). The Hoku clients generate TypeScript from `/openapi/v1.json`,
+  (`ApiResult<EventDetail>`, not `object`). Clients generate code from `/openapi/v1.json`,
   so this matters.
 - Static helpers:
 
@@ -88,6 +86,9 @@ Same JSON as v1, plus `details`:
 
 - _Decision:_ `Created` returns `ApiCreatedResult<T> : ApiResult<T>` (it carries `Location`), so its
   metadata documents **201** instead of 200.
+- _Decision (2.0.1):_ the metadata uses plain internal types with the same JSON shape (`Envelope<T>`,
+  `StatusEnvelope`, `ErrorEnvelope`), not `ApiResult` itself. ApiExplorer ignores metadata whose type is
+  both an `IResult` and an `IEndpointMetadataProvider`, so in 2.0.0 no schema reached the document.
 - _Decision (simplicity review):_ no public error factory (errors are thrown, as in v1), and no
   `IStatusCodeHttpResult` / `IValueHttpResult<T>` (`Code` / `Data` are already public). The handler and
   the problem details writer are internal.
@@ -116,7 +117,7 @@ Same JSON as v1, plus `details`:
 | `UNAUTHORIZED` | 401 | **403** | 401 means "not signed in" (`UNAUTHENTICATED`). "Signed in but not allowed" is 403. Or remove it and keep `FORBIDDEN` only. |
 | `ALL_FIELDS_REQUIRED` | 406 | **400** | 406 is content negotiation (`Accept`). Or remove it in favour of `VALIDATION_FAILED`. |
 | `FAILED_TO_PARSE_REQUEST` | 422 | **400** | Malformed body (bad JSON, wrong types). 422 goes to validation. |
-| `INVALID_USER_CREDENTIALS` | 400 | 401 | Optional. Hoku has no passwords and won't use it. |
+| `INVALID_USER_CREDENTIALS` | 400 | 401 | Optional. Apps without passwords won't use it. |
 
 _Decision:_ applied the v2 column as written, all four keys kept (no removals).
 
@@ -143,7 +144,7 @@ _Decision:_ Debug.
 
 ### App-defined keys
 
-Apps need their own keys (Hoku: `INVALID_TOKEN`, `EMAIL_NOT_VERIFIED`, `EMAIL_PENDING`, ...). Today
+Apps need their own keys (e.g. `INVALID_TOKEN`, `EMAIL_NOT_VERIFIED`, `EMAIL_PENDING`, ...). Today
 `ApiException` is abstract with abstract `Code` and `Error`, so each key needs a class. Add a public
 constructor:
 
@@ -224,7 +225,9 @@ extension, if it can be written without an EF Core dependency (otherwise it stay
   app.MapPut("/events/{id:guid}", ...).ProducesApiErrors(400, 404, 409, 422);
   ```
 
-  It adds `ProducesResponseTypeMetadata(code, typeof(ApiResult), "application/json")` for each code.
+  It adds `ProducesResponseTypeMetadata(code, typeof(ErrorEnvelope), "application/json")` for each code
+  (_Decision (2.0.1)_, see §4).
+- The tests read the generated `/openapi/v1.json`, because correct metadata doesn't prove a correct document.
 
 ## 10. Setup
 
